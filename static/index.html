@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="google" content="notranslate">
+<title>টাস্ক ম্যানেজার</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;700&display=swap">
+<style>
+:root{--bg:#f1f5f9;--card:#fff;--ink:#0f172a;--mute:#64748b;--line:#dbe3ec;--acc:#2563eb;--acc-ink:#fff;--hi:#dc2626;--mid:#d97706;--lo:#16a34a}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1420;--card:#16202e;--ink:#e5ebf3;--mute:#8d9bb0;--line:#26344a;--acc:#6b9cff;--acc-ink:#0a1220;--hi:#f87171;--mid:#fbbf24;--lo:#4ade80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'Hind Siliguri',system-ui,sans-serif;line-height:1.6}
+.wrap{max-width:780px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:2rem;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 22px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+.row>div{flex:1;min-width:140px}
+label{display:block;font-size:.85rem;color:var(--mute)}
+input,select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:9px 16px}
+button.main{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);font-weight:500}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#msg{min-height:1.5em;color:var(--hi);margin:8px 0 0}
+.stats{color:var(--mute);margin:0 0 10px}
+.list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.task{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.task input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc);flex:none}
+.info{flex:1;min-width:0}
+.title{font-weight:700}
+.done .title{text-decoration:line-through;color:var(--mute)}
+.meta{font-size:.88rem;color:var(--mute)}
+.late{color:var(--hi);font-weight:500}
+.tag{font-size:.8rem;padding:2px 10px;border-radius:99px;border:1px solid currentColor;flex:none}
+.high{color:var(--hi)}.medium{color:var(--mid)}.low{color:var(--lo)}
+.del{color:var(--hi)}
+.empty{padding:26px;text-align:center;color:var(--mute);border:1px dashed var(--line);border-radius:10px}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>টাস্ক ম্যানেজার</h1>
+  <p class="sub">কাজ যোগ করুন, ডেডলাইন দেখুন, শেষ হলে টিক দিন।</p>
+
+  <section class="panel">
+    <div class="row">
+      <div style="flex:2"><label for="title">কাজের নাম</label><input id="title"></div>
+      <div><label for="deadline">ডেডলাইন</label><input id="deadline" type="date"></div>
+      <div><label for="priority">অগ্রাধিকার</label>
+        <select id="priority">
+          <option value="high">উচ্চ</option><option value="medium" selected>মাঝারি</option><option value="low">নিম্ন</option>
+        </select></div>
+      <button class="main" id="addBtn">যোগ করুন</button>
+    </div>
+    <p id="msg" role="alert"></p>
+  </section>
+
+  <section class="panel">
+    <div class="row">
+      <div style="flex:2"><label for="q">খুঁজুন</label><input id="q" placeholder="কাজের নাম লিখুন"></div>
+      <div><label for="filter">দেখান</label>
+        <select id="filter"><option value="all">সব কাজ</option><option value="todo">বাকি</option><option value="done">শেষ</option></select></div>
+      <div><label for="sort">সাজান</label>
+        <select id="sort"><option value="deadline">ডেডলাইন অনুযায়ী</option><option value="priority">অগ্রাধিকার অনুযায়ী</option><option value="title">নাম অনুযায়ী</option></select></div>
+      <button id="undoBtn">আনডু</button>
+    </div>
+  </section>
+
+  <p class="stats" id="stats"></p>
+  <ul class="list" id="list"></ul>
+</main>
+
+<script>
+const API = "/api";
+const $ = id => document.getElementById(id);
+const LABEL = {high:"উচ্চ", medium:"মাঝারি", low:"নিম্ন"};
+const showMsg = t => { $("msg").textContent = t || ""; };
+const json = body => ({method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+
+async function request(path, opts){
+  try{
+    const res = await fetch(API + path, opts);
+    const data = await res.json();
+    if(!res.ok) throw new Error(data.error || "কিছু একটা ভুল হয়েছে");
+    return data;
+  }catch(e){
+    showMsg(e.message === "Failed to fetch" ? "সার্ভারে সংযোগ হচ্ছে না। Flask চালু আছে কি না দেখুন।" : e.message);
+    return null;
+  }
+}
+const mk = (tag, cls, text) => { const e = document.createElement(tag); if(cls) e.className = cls; if(text !== undefined) e.textContent = text; return e; };
+
+async function load(){
+  const p = new URLSearchParams({q:$("q").value.trim(), sort:$("sort").value, filter:$("filter").value});
+  const data = await request("/tasks?" + p);
+  if(!data) return;
+  $("stats").textContent = `মোট ${data.total}টি কাজ, শেষ ${data.done}টি, দেখানো হচ্ছে ${data.tasks.length}টি`;
+  const list = $("list");
+  list.replaceChildren();
+  if(!data.tasks.length){ list.appendChild(mk("li","empty","কোনো কাজ নেই। উপরে প্রথম কাজটি যোগ করুন।")); return; }
+  for(const t of data.tasks){
+    const li = mk("li", "task" + (t.done ? " done" : ""));
+    const box = mk("input"); box.type = "checkbox"; box.checked = t.done;
+    box.onchange = async () => { showMsg(); if(await request(`/tasks/${t.id}/toggle`, {method:"POST"})) load(); };
+    const info = mk("div","info");
+    const meta = mk("div","meta" + (t.overdue ? " late" : ""), t.overdue ? `ডেডলাইন পেরিয়ে গেছে: ${t.deadline}` : `ডেডলাইন: ${t.deadline}`);
+    info.append(mk("div","title",t.title), meta);
+    const tag = mk("span","tag " + t.priority, LABEL[t.priority]);
+    const del = mk("button","del","মুছুন");
+    del.onclick = async () => { showMsg(); if(await request(`/tasks/${t.id}`, {method:"DELETE"})) load(); };
+    li.append(box, info, tag, del);
+    list.appendChild(li);
+  }
+}
+
+$("addBtn").onclick = async () => {
+  showMsg();
+  const r = await request("/tasks", json({title:$("title").value.trim(), deadline:$("deadline").value, priority:$("priority").value}));
+  if(r){ $("title").value = ""; $("deadline").value = ""; load(); }
+};
+$("undoBtn").onclick = async () => { showMsg(); if(await request("/undo", {method:"POST"})) load(); };
+$("q").oninput = load;
+$("sort").onchange = load;
+$("filter").onchange = load;
+load();
+</script>
+</body>
+</html>
