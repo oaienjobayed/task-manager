@@ -48,3 +48,9 @@ def from_dict(data):
         data.get("parent_id"),
         data.get("depends_on", [])
          )
+
+# এই অংশ শুধু তখনই চলে যখন models.py সরাসরি রান করা হয়, অন্য ফাইল থেকে import করলে চলে না
+if __name__ == "__main__":
+    t = Task(1, "রিপোর্ট লেখা", "2020-01-01", "high")   # একটা পুরনো ডেডলাইনের কাজ
+    print(t.to_dict())                                  # dictionary হিসেবে দেখাও
+    print(t.is_overdue())                               # ডেডলাইন তো পেরিয়ে গেছে, তাই True আসার কথা
