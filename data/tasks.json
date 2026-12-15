@@ -3,6 +3,10 @@
     "id": 1,
     "title": "টেস্ট",
     "deadline": "2026-12-31",
-    "priority": "low"
+    "priority": "low",
+    "done": false,
+    "parent_id": null,
+    "depends_on": [],
+    "overdue": false
   }
 ]

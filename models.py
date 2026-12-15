@@ -42,12 +42,127 @@ class Task:
 
      # @staticmethod মানে এই ফাংশন কোনো একটা Task-এর নয়, ক্লাসের সাধারণ সহায়ক
      # ফাইল থেকে পড়া dictionary-কে আবার Task অবজেক্ট বানায়
-@staticmethod
-def from_dict(data):
-    return Task(
+    @staticmethod
+    def from_dict(data):
+      return Task(
        data["id"], data["title"], data["deadline"], data["priority"],
         data.get("done", False),       # .get দিলে চাবি না থাকলে ডিফল্ট মান নেয়, ভাঙে না
         data.get("parent_id"),
         data.get("depends_on", [])
          )
+# অগ্রাধিকারের ক্রম। ছোট সংখ্যা মানে আগে আসবে। সাজানোর সময় এই সংখ্যা কাজে লাগবে।
+PRIORITY_RANK = {"high":0, "medium": 1, "low": 2}
+# সব কাজ সামলানোর ক্লাস। যোগ, মোছা, খোঁজা, সাজানো, আনডু সব এখানে।
+class TaskManager:
+    def __init__(self):
+        ## ফাইলের প্রতিটা dictionary থেকে একটা করে Task অবজেক্ট বানাচ্ছি (list comprehension)
+        self.tasks = [Task.from_dict(d) for d in load_tasks()]
+        #আনডুর জন্য Stack। শেষে করা কাজ সবার ওপরে জমবে।
+        self.undo_stack = []
 
+    # সব কাজ ফাইলে সেভ করে। নিচের সব ফাংশন বদলের পরে এটা ডাকবে।
+    # নামের শুরুতে _ মানে এটা ক্লাসের ভেতরের ব্যবহারের জন্য।
+    def _save(self):
+        save_tasks([t.to_dict() for t in self.tasks])
+
+    # নতুন কাজের জন্য পরের id বের করে
+    def _next_id(self):
+        # # সবচেয়ে বড় id-র সঙ্গে ১ যোগ। তালিকা ফাঁকা থাকলে default=0, তাই প্রথম id হবে ১।
+        return max((t.id for t in self.tasks), default=0) + 1
+
+    #id দিয়ে একটা কাজ খুঁজে ফেরত দেয়। না পেলে None দেয়।
+    def _find(self, task_id):
+        for task in self.tasks:
+            if task.id == task_id:
+                return task
+        return None
+
+    # নতুন কাজ যোগ করে
+    def add_task(self, title, deadline, priority):
+        # অগ্রাধিকার উচ্চ, মাঝারি বা নিম্ন ছাড়া অন্য কিছু হলে ভুল। ValueError দিয়ে জানিয়ে দিচ্ছি।
+        if priority not in PRIORITY_RANK:
+            raise ValueError("অগ্রাধিকার ঠিক নেই")
+        try:
+            # তারিখ ঠিক আকারে (YYYY-MM-DD) না থাকলে এই লাইনেই ValueError আসবে
+            date.fromisoformat(deadline)
+        except (TypeError, ValueError):
+            raise ValueError("ডেডলাইন বেছে নিন")
+        task = Task(self._next_id(), title, deadline, priority)
+        self.tasks.append(task)
+        #আনডুর জন্য মনে রাখছি: "add" কাজ হয়েছে, আর কোন id
+        self.undo_stack.append(("add", task.id))
+        self._save()
+        return task
+
+    ## id দিয়ে কাজ মোছে। মুছতে পারলে True, না পেলে False।
+    def delete_task(self, task_id):
+        task = self._find(task_id)
+        if task is None:
+            return False
+        self.tasks.remove(task)
+        # মোছা কাজটা পুরোটাই রাখছি, যাতে আনডুতে ফেরত আনা যায়
+        self.undo_stack.append(("delete", task))
+        self._save()
+        return True
+
+    # কাজ শেষ হলে টিক দেয়, আবার চাপলে টিক তুলে নেয়
+    def toggle_done(self, task_id):
+        task = self._find(task_id)
+        if task is None:
+            return False
+        task.done = not task.done    #True হলে False, False হলে True
+        self.undo_stack.append(("toggle", task_id))
+        self._save()
+        return True
+
+    # নাম মিলিয়ে খোঁজে। list comprehension-এ শর্ত বসিয়ে ছেঁকে নিচ্ছি।
+    def search(self, query):
+        query = query.lower()  # ছোট হাতের করে নিলে বড়-ছোট অক্ষর নিয়ে সমস্যা হয় না
+        return [t for t in self.tasks if query in t.title.lower()]
+
+    # "all" হলে সব, "todo" হলে বাকি কাজ, "done" হলে শেষ কাজ
+    def filter_tasks(self, tasks, mode):
+        if mode == "todo":
+            return [t for t in tasks if not t.done]
+        if mode == "done":
+            return [t for t in tasks if t.done]
+        return tasks
+
+     # কাজগুলো সাজায়। কোন ঘর ধরে সাজাবে, সেটা Lambda দিয়ে ঠিক করা।
+    def sort_tasks(self, tasks, key):
+        keys = {
+            # ISO তারিখ ("2026-12-31") অক্ষর হিসেবে সাজালেও তারিখের ক্রমেই সাজে
+            "deadline": lambda t: t.deadline,
+            # আগে অগ্রাধিকার, সমান হলে ডেডলাইন। দুটো মান একসঙ্গে দিলে একে tuple বলে।
+            "priority": lambda t: (PRIORITY_RANK[t.priority], t.deadline),
+            "title": lambda t: t.title,
+        }
+        # keys[key] দিয়ে সঠিক Lambda তুলে sorted-এর key-তে দিচ্ছি
+        return sorted(tasks, key=keys[key])
+
+     # শেষ কাজটা ফেরত নেয় (Stack-এর pop)
+    def undo(self):
+        if not self.undo_stack:
+            return False
+        action, data = self.undo_stack.pop()  # সবার ওপরের কাজটা বের করলাম
+        if action == "add":
+            # যোগ করা কাজ বাদ দিয়ে বাকিগুলো রাখছি
+            self.tasks = [t for t in self.tasks if t.id != data]
+        elif action == "delete":
+            self.tasks.append(data)  # মোছা কাজ ফিরিয়ে আনলাম
+        else:
+            task = self._find(data)
+            task.done = not task.done  # টিক আবার উল্টে দিলাম
+        self._save()
+        return True
+
+if __name__ == "__main__":
+    tm = TaskManager()
+    t = tm.add_task("টেস্ট কাজ", "2030-01-01", "high")   # একটা কাজ যোগ
+    print([x.title for x in tm.tasks])                    # তালিকায় কাজটা আছে কি না
+    tm.toggle_done(t.id)                                  # টিক দিলাম
+    print(tm.tasks[-1].done)                              # True আসার কথা
+    tm.undo()                                             # টিক আনডু
+    print(tm.tasks[-1].done)                              # False আসার কথা
+    tm.undo()                                             # যোগ করা আনডু
+    print([x.title for x in tm.tasks])                    # তালিকা ফাঁকা হওয়ার কথা
