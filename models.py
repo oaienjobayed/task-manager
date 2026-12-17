@@ -156,13 +156,3 @@ class TaskManager:
         self._save()
         return True
 
-if __name__ == "__main__":
-    tm = TaskManager()
-    t = tm.add_task("টেস্ট কাজ", "2030-01-01", "high")   # একটা কাজ যোগ
-    print([x.title for x in tm.tasks])                    # তালিকায় কাজটা আছে কি না
-    tm.toggle_done(t.id)                                  # টিক দিলাম
-    print(tm.tasks[-1].done)                              # True আসার কথা
-    tm.undo()                                             # টিক আনডু
-    print(tm.tasks[-1].done)                              # False আসার কথা
-    tm.undo()                                             # যোগ করা আনডু
-    print([x.title for x in tm.tasks])                    # তালিকা ফাঁকা হওয়ার কথা
