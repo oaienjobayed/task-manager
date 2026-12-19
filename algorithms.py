@@ -103,17 +103,6 @@ class LinkedList:
             current = current.next
         return items
 
-if __name__ == "__main__":
-    print(merge_sort([5, 2, 9, 1]))             # সাজানো: [1, 2, 5, 9]
-    print(binary_search([1, 2, 5, 9], 5))       # 5 আছে ২ নম্বর ঘরে
-    print(merge_sort(["গ", "ক", "খ"]))          # বাংলা অক্ষরও সাজাতে পারে কি না
-    print(compare_speed())                      # গতির তুলনা
-
-    history = LinkedList()
-    history.add_first("কাজ যোগ: রিপোর্ট")
-    history.add_first("কাজ মোছা: পুরনো কাজ")
-    print(history.to_list())                    # নতুনটা আগে আসার কথা
-
 """
 import time     # কোড কত সময় নিল মাপার Standard library
 import random   # এলোমেলো সংখ্যা বানানোর Standard library
