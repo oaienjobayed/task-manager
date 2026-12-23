@@ -1,8 +1,15 @@
 #models.py (OOP, datetime)
 #datetime হলো Python-এর Standard library। তারিখ নিয়ে কাজ করতে লাগে।
 from datetime import date
+
+from werkzeug.debug.repr import missing
+
 # storage.py থেকে ফাইল পড়া আর লেখার ফাংশন দুটো আনছি
 from storage import load_tasks, save_tasks
+# আমাদের বানানো algorithm আর structure ফাইল থেকে যা যা লাগবে
+from algorithms import LinkedList, binary_search, merge_sort
+from structures import (WorkQueue, build_task_tree, tree_to_dict,
+                        build_graph, creates_cycle, work_order)
 
 ## একটা কাজ (Task) কেমন হবে, তার নকশা। এটাই OOP-এর class।
 class Task:
@@ -59,6 +66,10 @@ class TaskManager:
         self.tasks = [Task.from_dict(d) for d in load_tasks()]
         #আনডুর জন্য Stack। শেষে করা কাজ সবার ওপরে জমবে।
         self.undo_stack = []
+        # Linked list: কাজের ইতিহাস, সবচেয়ে নতুনটা আগে
+        self.history = LinkedList()
+        # Queue: আজকের কাজের লাইন
+        self.queue = WorkQueue()
 
     # সব কাজ ফাইলে সেভ করে। নিচের সব ফাংশন বদলের পরে এটা ডাকবে।
     # নামের শুরুতে _ মানে এটা ক্লাসের ভেতরের ব্যবহারের জন্য।
@@ -76,7 +87,7 @@ class TaskManager:
             if task.id == task_id:
                 return task
         return None
-
+"""
     # নতুন কাজ যোগ করে
     def add_task(self, title, deadline, priority):
         # অগ্রাধিকার উচ্চ, মাঝারি বা নিম্ন ছাড়া অন্য কিছু হলে ভুল। ValueError দিয়ে জানিয়ে দিচ্ছি।
@@ -93,8 +104,32 @@ class TaskManager:
         self.undo_stack.append(("add", task.id))
         self._save()
         return task
+"""
+#নতুন কাজ যোগ করে। parent_id দিলে সাব-কাজ হয়, depends_on দিলে নির্ভরতা থাকে।
+    def add_task(self, title, deadline, priority, parent_id=None, depends_on=None)
+        if priority not in PRIORITY_RANK:
+            raise ValueError("অগ্রাধিকার ঠিক নেই")
+        try:
+            date.fromisoformat(deadline)
+        except (TypeError, ValueError):
+            raise ValueError ("ডেডলাইন বেছে নিন")
+        # বাবা-কাজ দিলে সেটা সত্যিই আছে কি না দেখছি
+        if parent_id is not None and self._find(parent_id) is None:
+            raise ValueError("এই বাবা-কাজটা নেই")
+        depends_on = depends_on or [] #None এলে খালি তালিকা
+        # যে নির্ভরতার কাজ খুঁজে পাওয়া যায় না, list comprehension দিয়ে তাদের বের করছি
+        missing = [d for d in depends_on if self._find(d) is None]
+        if missing:
+            raise ValueError("নির্ভরতার কাজটা নেই")
+        task = Task(self._next_id(), title, deadline, priority,
+                    False, parent_id, depends_on)
+        self.tasks.append(task)
+        self.undo_stack.append(("add", task.id))
+        self.history.add_first(f"কাজ যোগ: {title}") #ইতিহাসে লিখলাম
+        self._save()
+        return task
 
-    ## id দিয়ে কাজ মোছে। মুছতে পারলে True, না পেলে False।
+    # id দিয়ে কাজ মোছে। মুছতে পারলে True, না পেলে False।
     def delete_task(self, task_id):
         task = self._find(task_id)
         if task is None:
@@ -102,9 +137,11 @@ class TaskManager:
         self.tasks.remove(task)
         # মোছা কাজটা পুরোটাই রাখছি, যাতে আনডুতে ফেরত আনা যায়
         self.undo_stack.append(("delete", task))
+        self.queue.remove(task_id)    # লাইনে থাকলে সেখান থেকেও সরাও
+        self.history.add_first(f"কাজ মোছা: {task.title}")
         self._save()
         return True
-
+   """
     # কাজ শেষ হলে টিক দেয়, আবার চাপলে টিক তুলে নেয়
     def toggle_done(self, task_id):
         task = self._find(task_id)
@@ -114,8 +151,22 @@ class TaskManager:
         self.undo_stack.append(("toggle", task_id))
         self._save()
         return True
+    """
+ #টিক দেয় বা তোলে। নির্ভরতার কাজ বাকি থাকলে টিক দিতে দেয় না।
+    def toggle_done(self, task_id):
+        task = self._find(task_id)
+        if task is None:
+           return False
+        # শেষ করতে যাচ্ছি (এখন done নয়), অথচ আগের কাজ বাকি, তাহলে আটকাও
+        if not task.done and self.is_blocked(task):
+           raise ValueError("আগে নির্ভরতার কাজ শেষ করুন")
+        task.done = not task.done
+        self.undo_stack.append(("toggle", task_id))
+        self.history.add_first(f"টিক বদল: {task.title}")
+        self._save()
+        return True
 
-    # নাম মিলিয়ে খোঁজে। list comprehension-এ শর্ত বসিয়ে ছেঁকে নিচ্ছি।
+#নাম মিলিয়ে খোঁজে। list comprehension-এ শর্ত বসিয়ে ছেঁকে নিচ্ছি।
     def search(self, query):
         query = query.lower()  # ছোট হাতের করে নিলে বড়-ছোট অক্ষর নিয়ে সমস্যা হয় না
         return [t for t in self.tasks if query in t.title.lower()]
@@ -153,6 +204,7 @@ class TaskManager:
         else:
             task = self._find(data)
             task.done = not task.done  # টিক আবার উল্টে দিলাম
+            self.history.add_first("আনডু করা হলো")
         self._save()
         return True
 
