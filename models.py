@@ -87,26 +87,9 @@ class TaskManager:
             if task.id == task_id:
                 return task
         return None
-"""
-    # নতুন কাজ যোগ করে
-    def add_task(self, title, deadline, priority):
-        # অগ্রাধিকার উচ্চ, মাঝারি বা নিম্ন ছাড়া অন্য কিছু হলে ভুল। ValueError দিয়ে জানিয়ে দিচ্ছি।
-        if priority not in PRIORITY_RANK:
-            raise ValueError("অগ্রাধিকার ঠিক নেই")
-        try:
-            # তারিখ ঠিক আকারে (YYYY-MM-DD) না থাকলে এই লাইনেই ValueError আসবে
-            date.fromisoformat(deadline)
-        except (TypeError, ValueError):
-            raise ValueError("ডেডলাইন বেছে নিন")
-        task = Task(self._next_id(), title, deadline, priority)
-        self.tasks.append(task)
-        #আনডুর জন্য মনে রাখছি: "add" কাজ হয়েছে, আর কোন id
-        self.undo_stack.append(("add", task.id))
-        self._save()
-        return task
-"""
-#নতুন কাজ যোগ করে। parent_id দিলে সাব-কাজ হয়, depends_on দিলে নির্ভরতা থাকে।
-    def add_task(self, title, deadline, priority, parent_id=None, depends_on=None)
+
+    #নতুন কাজ যোগ করে। parent_id দিলে সাব-কাজ হয়, depends_on দিলে নির্ভরতা থাকে।
+    def add_task(self, title, deadline, priority, parent_id=None, depends_on=None):
         if priority not in PRIORITY_RANK:
             raise ValueError("অগ্রাধিকার ঠিক নেই")
         try:
@@ -141,17 +124,7 @@ class TaskManager:
         self.history.add_first(f"কাজ মোছা: {task.title}")
         self._save()
         return True
-   """
-    # কাজ শেষ হলে টিক দেয়, আবার চাপলে টিক তুলে নেয়
-    def toggle_done(self, task_id):
-        task = self._find(task_id)
-        if task is None:
-            return False
-        task.done = not task.done    #True হলে False, False হলে True
-        self.undo_stack.append(("toggle", task_id))
-        self._save()
-        return True
-    """
+
  #টিক দেয় বা তোলে। নির্ভরতার কাজ বাকি থাকলে টিক দিতে দেয় না।
     def toggle_done(self, task_id):
         task = self._find(task_id)
@@ -204,7 +177,78 @@ class TaskManager:
         else:
             task = self._find(data)
             task.done = not task.done  # টিক আবার উল্টে দিলাম
-            self.history.add_first("আনডু করা হলো")
+        self.history.add_first("আনডু করা হলো")
         self._save()
         return True
+
+
+    def is_blocked(self, task):
+        pending = [d for d in task.depends_on
+                   if self._find(d) is not None and not self._find(d).done]
+        return len(pending) > 0 and not task.done
+
+    def describe(self, task):
+        data = task.to_dict()
+        data["blocked"] = self.is_blocked(task)
+        return data
+
+    def find_by_deadline(self, deadline):
+        ordered = merge_sort(self.tasks, key=lambda t: t.deadline)
+        dates = [t.deadline for t in ordered]
+        i = binary_search(dates, deadline)
+        if i == -1:
+            return []
+        left = right = i
+
+        while left > 0 and dates[left - 1] == deadline:
+            left -= 1
+        while right < len(dates) - 1 and dates[right + 1] == deadline:
+            right += 1
+        return ordered[left:right + 1]
+
+    def task_tree(self):
+        roots = build_task_tree(self.tasks)
+        return [tree_to_dict(r) for r in roots]
+
+
+    def add_dependency(self, task_id, dep_id):
+        task = self._find(task_id)
+        dep = self._find(dep_id)
+        if task is None or dep is None:
+            raise ValueError("কাজটা পাওয়া যায়নি")
+        if task_id == dep_id:
+            raise ValueError("একটা কাজ নিজের ওপর নির্ভর করতে পারে না")
+        if dep_id in task.depends_on:
+            raise ValueError("এই নির্ভরতা আগেই আছে")
+        if creates_cycle(build_graph(self.tasks), task_id, dep_id):
+            raise ValueError("এতে চক্র তৈরি হবে, তাই করা যাবে না")
+        task.depends_on.append(dep_id)
+        self.history.add_first(f"নির্ভরতা: {task.title} শুরুর আগে {dep.title}")
+        self._save()
+
+    def work_order(self):
+        ids = work_order(build_graph(self.tasks))
+        return  [self._find(i) for i in ids]
+
+    def queue_add(self, task_id):
+        task = self._find(task_id)
+        if task is None:
+            raise ValueError("কাজটা পাওয়া যায়নি")
+        if not self.queue.enqueue(task_id):
+            raise ValueError("কাজটা আগেই লাইনে আছে")
+        self.history.add_first(f"লাইনে দেওয়া: {task.title}")
+
+    def queue_next(self):
+        task_id = self.queue.dequeue()
+        if task_id is None:
+            raise ValueError("লাইন ফাঁকা")
+        task = self._find(task_id)
+        if task is not None:
+            self.history.add_first(f"শুরু করা: {task.title}")
+        return task
+
+    def queue_tasks(self):
+        found = [self._find(i) for i in self.queue.to_list()]
+        return [t for t in found if t is not None]
+
 
