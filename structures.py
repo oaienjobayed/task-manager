@@ -1,8 +1,5 @@
 from collections import deque
 
-from models import Task
-
-
 class TreeNode:
     def __init__(self, task):
         self.task = task

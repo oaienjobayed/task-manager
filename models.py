@@ -252,3 +252,23 @@ class TaskManager:
         return [t for t in found if t is not None]
 
 
+
+if __name__ == "__main__":
+    tm = TaskManager()
+    a = tm.add_task("প্রজেক্ট", "2030-01-01", "high")
+    b = tm.add_task("কোড", "2030-01-02", "medium", parent_id=a.id)
+    c = tm.add_task("টেস্ট", "2030-01-03", "low", depends_on=[b.id])
+    print(tm.is_blocked(c))                  # কোড শেষ হয়নি, তাই True
+    try:
+        tm.toggle_done(c.id)                 # আটকাবে
+    except ValueError as e:
+        print(e)
+    tm.toggle_done(b.id)                     # কোড শেষ করলাম
+    print(tm.is_blocked(c))                  # এখন False
+    try:
+        tm.add_dependency(b.id, c.id)        # কোড নির্ভর করবে টেস্টের ওপর, চক্র হবে
+    except ValueError as e:
+        print(e)
+    print([t.title for t in tm.find_by_deadline("2030-01-02")])
+    print([t.title for t in tm.work_order()])
+    print(tm.history.to_list(3))
